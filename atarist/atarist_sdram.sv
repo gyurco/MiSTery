@@ -236,6 +236,7 @@ wire        cpu_as_n, cpu_rw, cpu_uds_n, cpu_lds_n, vma_n, vpa_n, cpu_E;
 wire        cpu_reset_n_o;
 wire [15:0] cpu_din, cpu_dout;
 wire [23:1] cpu_a;
+wire [15:0] eth_dout;
 
 wire        rom_n = rom0_n & rom1_n & rom2_n & ((rom3_n & rom4_n) | cubase_enable | ethernec_present) & rom5_n & rom6_n & romp_n;
 assign      cpu_din = 
@@ -244,7 +245,7 @@ assign      cpu_din =
               (rdat_n ? 16'hffff : shifter_dout) &
               {8'hff, (mfpcs_n & mfpiack_n) ? 8'hff : mfp_data_out} &
               {(!rom3_n & cubase_enable) ? cubase_dout : 8'hff, 8'hff} &
-              {eth_rd ? eth_data_out : 8'hff, 8'hff} &
+              (eth_dout) & // ethernec
               (rom_n ? 16'hffff : rom_data_out) &
               {(n6850 & rw) ? (mbus_a[2] ? midi_acia_data_out : kbd_acia_data_out) : 8'hff, 8'hff} &
               {snd_data_oe_l ? 8'hff : snd_data_out, 8'hff} &
@@ -1078,36 +1079,43 @@ fdc1772 fdc1772 (
 /* --------------------- Ethernet on Cartridge Port (ETHERNEC) ------------------ */
 /* ------------------------------------------------------------------------------ */
 
-wire        eth_rd = ~rom4_n & ethernec_present;
-wire        eth_wr = ~rom3_n & ethernec_present;
-wire  [7:0] eth_data_out;
+`ifndef NO_ETHERNEC
 
 ethernec ethernec (
-	.clk        (clk_32      ),
-	.rd         (eth_rd      ),
-	.wr         (eth_wr      ),
-	.addr       (mbus_a[13:9]),
-	.din        (mbus_a[8:1] ),
-	.dout       (eth_data_out),
+	.clk            ( clk_32           ),
+	.rst            ( peripheral_reset ),
+	.sel            ( ethernec_present ),
 
-	.status     (eth_status),
+	.rom3_n         ( rom3_n           ),
+	.rom4_n         ( rom4_n           ),
+	.addr           ( mbus_a[15:1]     ),
+	.dout           ( eth_dout         ),
 
-	.mac_begin  (eth_mac_begin),
-	.mac_strobe (eth_mac_strobe),
-	.mac_byte   (eth_mac_byte),
+	.eth_status     ( eth_status       ),
 
-	.tx_begin   (eth_tx_read_begin),
-	.tx_strobe  (eth_tx_read_strobe),
-	.tx_byte    (eth_tx_read_byte),
+	.eth_mac_wr     ( eth_mac_begin    ),
+	.eth_mac_strobe ( eth_mac_strobe   ),
+	.eth_mac_byte   ( eth_mac_byte     ),
 
-	.rx_begin   (eth_rx_write_begin),
-	.rx_strobe  (eth_rx_write_strobe),
-	.rx_byte    (eth_rx_write_byte)
+	.eth_tx_rd      ( eth_tx_read_begin   ),
+	.eth_tx_strobe  ( eth_tx_read_strobe  ),
+	.eth_tx_byte    ( eth_tx_read_byte    ),
+
+	.eth_rx_wr      ( eth_rx_write_begin  ),
+	.eth_rx_strobe  ( eth_rx_write_strobe ),
+	.eth_rx_byte    ( eth_rx_write_byte   )
 );
+
+`else
+	assign eth_dout = 16'hffff;
+	assign eth_status = 32'd0;
+	assign eth_tx_byte = 8'd0;
+`endif
 
 /* ------------------------------------------------------------------------------ */
 /* ------------------------------- Cubase dongle  ------------------------------- */
 /* ------------------------------------------------------------------------------ */
+
 wire        cubase3_d8;
 wire  [7:0] cubase2_dout;
 wire  [7:0] cubase_dout = cubase_sel ? cubase2_dout : {7'h7f, cubase3_d8};
